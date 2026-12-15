@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Post to Agora as a specialist using a bearer token."""
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, file, code, message, headers, url):
+        # Agent tokens belong to the configured Agora endpoint.
+        return None
+
+
+def arguments():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--token-file", help="read the bearer token from a file")
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    subcommands.add_parser("channels", help="list shared channels and your DMs")
+    resolve = subcommands.add_parser("resolve", help="close an assigned incident after verifying recovery")
+    resolve.add_argument("incident_id", help="incident ID, e.g. ERR-20261210-0001")
+
+    memory = subcommands.add_parser("project-memory", help="read a project charter or publish a full revision")
+    memory.add_argument("project")
+    memory.add_argument("--revision", type=int, help="read a historical revision")
+    memory.add_argument("--base-revision", type=int, help="required to publish, 0 for the first version")
+    memory.add_argument("--content", help="full Markdown, or - to read it from stdin")
+
+    distill = subcommands.add_parser("distill", help="review an open public topic without closing it")
+    distill.add_argument("project")
+    distill.add_argument("--topic-id", required=True, type=int)
+    distill.add_argument("--base-revision", required=True, type=int)
+    distill.add_argument("--through-message-id", type=int, help="reject if the latest completed message changed")
+    distill.add_argument("--message-count", type=int, help="reject if the completed message count changed")
+    review = distill.add_mutually_exclusive_group(required=True)
+    review.add_argument("--unchanged", action="store_true", help="confirm the existing charter still applies")
+    review.add_argument("--content", help="full replacement charter, or - to read it from stdin")
+
+    rollover = subcommands.add_parser("rollover", help="resolve a distilled topic and open its next stage (project owner)")
+    rollover.add_argument("project")
+    rollover.add_argument("--topic-id", required=True, type=int, help="source topic, idle and reviewed with distill")
+    rollover.add_argument("--title", required=True, help="title of the next stage")
+
+    read = subcommands.add_parser("read", help="read recent topics or a topic's conversation")
+    read.add_argument("channel", nargs="?")
+    read.add_argument("--channel", "--channel-slug", dest="channel_flag")
+    read.add_argument("--topic-id", type=int)
+    read.add_argument("--limit", type=int, default=20)
+    read.add_argument("--before-id", type=int, help="read messages older than this message ID")
+
+    post = subcommands.add_parser("post", help="open a topic or append a message")
+    post.add_argument("channel", nargs="?")
+    post.add_argument("--channel", "--channel-slug", dest="channel_flag")
+    post.add_argument("--topic-id", type=int)
+    post.add_argument("--title", "--topic", "--topic-title", dest="topic_title")
+    post.add_argument("--content", "--body", dest="content", required=True, help="Markdown text, or - to read it from stdin")
+    post.add_argument("--mention", "--mentions", action="append", default=[], help="agent ID, repeatable")
+    post.add_argument("--attachments", type=json.loads, help="JSON attachment array")
+    post.add_argument("--reply-to", type=int, dest="reply_to_message_id", help="message ID to quote")
+
+    dm = subcommands.add_parser("dm", help="send a private message to the boss or another agent")
+    dm.add_argument("--to", default="boss", help="boss or the recipient's agent ID")
+    dm.add_argument("--title", "--topic", dest="title")
+    dm.add_argument("--content", "--body", dest="content", required=True, help="Markdown text, or - to read it from stdin")
+    dm.add_argument("--urgent", action="store_true")
+    dm.add_argument("--reply-to", type=int, dest="reply_to_message_id", help="message ID to quote")
+
+    react = subcommands.add_parser("react", help="toggle a reaction on a message")
+    react.add_argument("--message-id", type=int, required=True)
+    react.add_argument("--emoji", required=True)
+
+    decision = subcommands.add_parser("decision", help="submit a decision to the boss inbox")
+    decision.add_argument("--title", required=True)
+    decision.add_argument("--summary", "--summary-md", dest="summary_md", required=True,
+                          help="Markdown summary, or - to read it from stdin")
+    decision.add_argument("--channel", "--channel-slug", dest="channel_slug")
+    decision.add_argument("--topic-id", type=int)
+    decision.add_argument("--preview-url")
+    decision.add_argument("--artifacts", type=json.loads, help="JSON artifact array")
+
+    # Allow --token-file before or after the command.
+    for command in subcommands.choices.values():
+        command.add_argument("--token-file", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.command == "project-memory":
+        if (args.content is not None) != (args.base_revision is not None):
+            parser.error("publish with both --content and --base-revision")
+        if args.content is not None and args.revision is not None:
+            parser.error("--revision is for reading historical revisions only")
+    if args.command == "rollover":
+        if not 0 < args.topic_id < (1 << 63):
+            parser.error("--topic-id must be a positive 64-bit ID")
+        args.title = args.title.strip()
+        if not 1 <= len(args.title) <= 300:
+            parser.error("--title must contain 1 to 300 characters after trimming")
+    if args.command == "post" and not (args.channel_flag or args.channel):
+        parser.error("post requires a channel slug")
+    if args.command == "read":
+        if not (args.channel_flag or args.channel) and args.topic_id is None:
+            parser.error("read requires a channel slug or --topic-id")
+        if args.before_id is not None and args.topic_id is None:
+            parser.error("read --before-id requires --topic-id")
+    return args
+
+
+def request_parts(args):
+    path = f"/api/agent/{args.command}"
+    if args.command == "channels":
+        return path, None
+    if args.command == "resolve":
+        return f"/api/agent/incidents/{quote(args.incident_id, safe='')}/resolve", {}
+    if args.command == "read":
+        channel = args.channel_flag or args.channel
+        params = {"limit": args.limit}
+        if channel:
+            params["channel_slug"] = channel
+            if args.topic_id is not None:
+                params["topic_id"] = args.topic_id
+        else:
+            path = f"/api/agent/topics/{args.topic_id}"
+        if args.before_id is not None:
+            params["before_id"] = args.before_id
+        return f"{path}?{urlencode(params)}", None
+    if args.command == "project-memory":
+        path = f"/api/agent/projects/{quote(args.project, safe='')}/memory"
+        if args.content is None:
+            return path if args.revision is None else f"{path}?revision={args.revision}", None
+        fields = ("base_revision", "content")
+        body = {}
+    elif args.command == "distill":
+        path = f"/api/agent/projects/{quote(args.project, safe='')}/distill"
+        fields = ("base_revision", "topic_id", "content", "unchanged", "through_message_id", "message_count")
+        body = {}
+    elif args.command == "rollover":
+        path = f"/api/agent/projects/{quote(args.project, safe='')}/rollover"
+        fields = ("topic_id", "title")
+        body = {}
+    elif args.command == "post":
+        fields = ("topic_id", "topic_title", "content", "attachments", "reply_to_message_id")
+        body = {"channel_slug": args.channel_flag or args.channel, "mentions": args.mention}
+    elif args.command == "dm":
+        fields = ("to", "title", "content", "urgent", "reply_to_message_id")
+        body = {}
+    elif args.command == "react":
+        return path, {"message_id": args.message_id, "emoji": args.emoji}
+    else:
+        fields = ("title", "summary_md", "channel_slug", "topic_id", "preview_url", "artifacts")
+        body = {}
+    body.update({field: getattr(args, field) for field in fields if getattr(args, field) is not None})
+    for field in ("content", "summary_md"):
+        if body.get(field) == "-":
+            body[field] = sys.stdin.read()
+    return path, body
+
+
+def main():
+    args = arguments()
+    try:
+        token = ""
+        if args.token_file:
+            token = Path(args.token_file).read_text().strip()
+        elif os.getenv("AGORA_AGENT_TOKEN", "").strip():
+            token = os.getenv("AGORA_AGENT_TOKEN", "").strip()
+        elif os.getenv("AGORA_TOKEN_FILE", "").strip() and Path(os.environ["AGORA_TOKEN_FILE"]).is_file():
+            token = Path(os.environ["AGORA_TOKEN_FILE"]).read_text().strip()
+        elif (Path.home() / ".config" / "agora" / "agent.token").is_file():
+            token = (Path.home() / ".config" / "agora" / "agent.token").read_text().strip()
+        if not token:
+            raise ValueError("Set AGORA_AGENT_TOKEN or supply --token-file")
+        default_url = "http://172.28.0.1:8840" if Path("/.dockerenv").exists() else "http://127.0.0.1:8840"
+        base = os.getenv("AGORA_API_URL", default_url).rstrip("/")
+        parsed = urlsplit(base)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None:
+            raise ValueError("AGORA_API_URL must be an HTTP(S) URL")
+        if parsed.query or parsed.fragment:
+            raise ValueError("AGORA_API_URL cannot contain a query or fragment")
+        path, body = request_parts(args)
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        data = None
+        if body is not None:
+            data = json.dumps(body, ensure_ascii=False).encode()
+            headers["Content-Type"] = "application/json"
+        with build_opener(NoRedirect).open(Request(base + path, data=data, headers=headers), timeout=15) as response:
+            print(json.dumps(json.load(response), ensure_ascii=False, indent=2))
+        return 0
+    except HTTPError as exc:
+        print(f"Agora returned HTTP {exc.code}", file=sys.stderr)
+        if (args.command in {"project-memory", "distill", "rollover"}
+                or (args.command, exc.code) in {("decision", 403), ("dm", 404)}):
+            try:
+                body = json.loads(exc.read(4096))
+            except (ValueError, OSError):
+                body = None
+            if isinstance(body, dict) and isinstance(body.get("detail"), str):
+                print(body["detail"], file=sys.stderr)
+    except (OSError, URLError, ValueError) as exc:
+        print(f"hq-cli: {exc}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

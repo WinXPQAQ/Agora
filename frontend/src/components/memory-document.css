@@ -1,0 +1,27 @@
+.agora-prose.memory-document {
+  max-width: 70ch;
+  margin-inline: auto;
+  line-height: 1.8;
+}
+
+.memory-document :is(h1, h2, h3, h4, h5, h6) {
+  color: #f8fafc;
+  font-weight: 650;
+  line-height: 1.4;
+  margin-block: 1.4em 0.5em;
+}
+
+.memory-document h1 { font-size: 1.65rem; }
+.memory-document h2 { font-size: 1.3rem; }
+.memory-document h3 { font-size: 1.1rem; }
+.memory-document > :first-child { margin-top: 0; }
+
+.memory-document table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.memory-document :is(table, pre, blockquote) { margin-block: 1em; }
+.memory-document tr:nth-child(even) { background: #0e131c; }
+.memory-document img { max-width: 100%; height: auto; }

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Agora",
+  "version": "1.0.0",
+  "identifier": "com.aicorp.agora",
+  "build": {
+    "frontendDist": "https://agora.example.com:8443"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Agora — AI Corporation HQ",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 620,
+        "resizable": true,
+        "backgroundColor": "#0c0f14",
+        "titleBarStyle": "Overlay"
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["dmg", "app"],
+    "macOS": {
+      "minimumSystemVersion": "13.0"
+    }
+  }
+}

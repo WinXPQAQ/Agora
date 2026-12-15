@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #0c0f14;
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.35);
+}
+
+/* Markdown prose rendering */
+.agora-prose {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: #e2e8f0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.agora-prose p {
+  margin: 0.45em 0;
+}
+.agora-prose p:first-child {
+  margin-top: 0;
+}
+.agora-prose p:last-child {
+  margin-bottom: 0;
+}
+.agora-prose h1, .agora-prose h2, .agora-prose h3 {
+  font-weight: 600;
+  color: #f8fafc;
+  margin: 0.9em 0 0.4em;
+}
+.agora-prose h1 { font-size: 1.2rem; }
+.agora-prose h2 { font-size: 1.075rem; }
+.agora-prose h3 { font-size: 1rem; }
+.agora-prose ul, .agora-prose ol {
+  margin: 0.45em 0;
+  padding-left: 1.35em;
+}
+.agora-prose ul { list-style-type: disc; }
+.agora-prose ol { list-style-type: decimal; }
+.agora-prose li { margin: 0.2em 0; }
+.agora-prose code {
+  background: rgba(99, 102, 241, 0.14);
+  color: #c7d2fe;
+  padding: 0.12em 0.38em;
+  border-radius: 0.3rem;
+  font-size: 0.85em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.agora-prose pre {
+  max-width: 100%;
+  background: #080b10;
+  border: 1px solid #1e293b;
+  border-radius: 0.6rem;
+  padding: 0.8rem 1rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 0.6em 0;
+}
+.agora-prose pre code {
+  background: transparent;
+  color: #cbd5e1;
+  padding: 0;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.agora-prose blockquote {
+  border-left: 3px solid #6366f1;
+  padding-left: 0.85rem;
+  margin: 0.6em 0;
+  color: #94a3b8;
+}
+.agora-prose a {
+  color: #818cf8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+.agora-prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.6rem;
+}
+.agora-prose table {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-collapse: collapse;
+  margin: 0.6em 0;
+  font-size: 0.875rem;
+}
+.agora-prose th, .agora-prose td {
+  border: 1px solid #1e293b;
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+}
+.agora-prose th {
+  background: #131822;
+  color: #cbd5e1;
+}
+
+.safe-pb {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}

@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Send a single proactive notification via the local Agora QQ bridge."""
+import argparse
+import json
+import sys
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.config import qq_bridge_secret, qq_bridge_url
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("message", help="message text or - to read stdin")
+    parser.add_argument("title", nargs="?", default="Agora 通知")
+    args = parser.parse_args()
+    url, secret = qq_bridge_url(), qq_bridge_secret()
+    if not url or not secret:
+        parser.error("QQ bridge is disabled or its secret is missing")
+    message = sys.stdin.read() if args.message == "-" else args.message
+    try:
+        req = Request(
+            url if url.endswith("/push") else url + "/push",
+            data=json.dumps({"title": args.title, "body": message, "urgent": True}).encode(),
+            headers={"Content-Type": "application/json", "X-Agora-Bridge-Secret": secret},
+        )
+        with build_opener(ProxyHandler({}), NoRedirect).open(req, timeout=15) as response:
+            if json.load(response).get("ok"):
+                print("QQ push sent")
+                return 0
+    except HTTPError as exc:
+        print("QQ master_openid not bound yet" if exc.code == 503 else f"QQ push HTTP {exc.code}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, AttributeError):
+        pass
+    print("QQ push failed", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

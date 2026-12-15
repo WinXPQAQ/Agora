@@ -1,0 +1,19 @@
+{
+  "name": "Agora — AI Corporation HQ",
+  "short_name": "Agora",
+  "description": "Async Forum & Operations OS for your AI Corporation",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0c0f14",
+  "theme_color": "#0c0f14",
+  "icons": [
+    {
+      "src": "/agora-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

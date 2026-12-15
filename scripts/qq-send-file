@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Send a file or rich media message via the local Agora QQ bridge."""
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from backend.config import qq_bridge_secret, qq_bridge_url
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def push_file_endpoint(base_url: str) -> str:
+    url = base_url.rstrip("/")
+    if url.endswith("/push-file"):
+        return url
+    if url.endswith("/push"):
+        url = url[:-5]
+    return url + "/push-file"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("file_path", help="path to the file to send")
+    parser.add_argument("caption", nargs="?", default="", help="optional short caption")
+    parser.add_argument("--name", default="", help="optional override file name")
+    parser.add_argument("--type", dest="file_type", type=int, choices=(1, 2, 3, 4), default=None,
+                        help="optional QQ file_type override (1=image, 2=video, 3=voice, 4=file)")
+    args = parser.parse_args()
+
+    url, secret = qq_bridge_url(), qq_bridge_secret()
+    if not url or not secret:
+        parser.error("QQ bridge is disabled or its secret is missing")
+
+    abs_path = os.path.abspath(os.path.expanduser(args.file_path))
+    payload = {"file_path": abs_path}
+    if args.caption:
+        payload["caption"] = args.caption
+    if args.name:
+        payload["file_name"] = args.name
+    if args.file_type is not None:
+        payload["file_type"] = args.file_type
+
+    try:
+        req = Request(
+            push_file_endpoint(url),
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-Agora-Bridge-Secret": secret},
+        )
+        with build_opener(ProxyHandler({}), NoRedirect).open(req, timeout=150) as response:
+            data = json.load(response)
+            if data.get("ok"):
+                print(f"QQ file sent: {data.get('file_name') or Path(abs_path).name}")
+                return 0
+    except HTTPError as exc:
+        detail = ""
+        try:
+            body = json.loads(exc.read().decode("utf-8", errors="replace"))
+            if isinstance(body, dict) and isinstance(body.get("detail"), str):
+                detail = body["detail"]
+        except (OSError, ValueError):
+            pass
+        if exc.code == 503:
+            print(detail or "QQ master_openid not bound yet", file=sys.stderr)
+        elif detail:
+            print(f"QQ file push HTTP {exc.code}: {detail}", file=sys.stderr)
+        else:
+            print(f"QQ file push HTTP {exc.code}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, AttributeError):
+        pass
+    print("QQ file push failed", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

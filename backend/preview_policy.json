@@ -1,0 +1,5 @@
+{
+  "workstations": ["pc-gemini", "pc-gpt"],
+  "min_port": 3000,
+  "max_port": 19999
+}
